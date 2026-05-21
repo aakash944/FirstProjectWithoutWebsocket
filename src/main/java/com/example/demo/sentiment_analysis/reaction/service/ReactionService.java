@@ -12,6 +12,8 @@ import com.example.demo.sentiment_analysis.posts.repository.PostsRepo;
 import com.example.demo.sentiment_analysis.user.repository.UserRepo;
 import com.example.demo.sentiment_analysis.response_dto.reaction_response.ReactionResponseDto;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -25,6 +27,7 @@ import java.util.Optional;
 @Service
 public class ReactionService {
 
+    private static final Logger log = LoggerFactory.getLogger(ReactionService.class);
     private final ReactionRepo reactionRepo;
     private final UserRepo userRepo;
     private final PostsRepo postsRepo;
@@ -84,47 +87,50 @@ public class ReactionService {
     }
 
     public void createReaction(ReactionDto dto, String userEmail) throws AccessDeniedException {
+        try {
+            Users user = userRepo.findByUserEmail(userEmail);
+            if (user == null) {
+                throw new UsernameNotFoundException("User not found");
+            }
 
-        Users user = userRepo.findByUserEmail(userEmail);
-        if (user == null) {
-            throw new UsernameNotFoundException("User not found");
-        }
+            Posts post = postsRepo.findById(dto.getPostId())
+                    .orElseThrow(() -> new PostsNotFoundException("Post not found"));
 
-        Posts post = postsRepo.findById(dto.getPostId())
-                .orElseThrow(() -> new PostsNotFoundException("Post not found"));
+            // ACCESS RULE (your requirement)
+            boolean allowed =
+                    post.getType() == TypeOfAccess.PUBLIC ||
+                            post.getUserId().equals(user.getId());
 
-        // ACCESS RULE (your requirement)
-        boolean allowed =
-                post.getType() == TypeOfAccess.PUBLIC ||
-                        post.getUserId().equals(user.getId());
+            if (!allowed) {
+                throw new AccessDeniedException("Cannot react on private post");
+            }
 
-        if (!allowed) {
-            throw new AccessDeniedException("Cannot react on private post");
-        }
+            Optional<Reaction> existing =
+                    reactionRepo.findByUserIdAndPostId(user.getId(), post.getId());
 
-        Optional<Reaction> existing =
-                reactionRepo.findByUserIdAndPostId(user.getId(), post.getId());
+            if (existing.isPresent()) {
+                Reaction r = existing.get();
 
-        if (existing.isPresent()) {
-            Reaction r = existing.get();
+                if (r.getReactionType().equals(dto.getReactionType())) {
+                    reactionRepo.delete(r);
+                    return;
+                }
 
-            if (r.getReactionType().equals(dto.getReactionType())) {
-                reactionRepo.delete(r);
+                r.setReactionType(dto.getReactionType());
+                r.setCreatedAt(LocalDateTime.now());
+                reactionRepo.save(r);
                 return;
             }
 
-            r.setReactionType(dto.getReactionType());
-            r.setCreatedAt(LocalDateTime.now());
-            reactionRepo.save(r);
-            return;
+            Reaction reaction = new Reaction();
+            reaction.setUserId(user.getId());
+            reaction.setPostId(post.getId());
+            reaction.setReactionType(dto.getReactionType());
+            reaction.setCreatedAt(LocalDateTime.now());
+
+            reactionRepo.save(reaction);
+        } catch (Exception e) {
+            log.error("error is happened in reaction", e);
         }
-
-        Reaction reaction = new Reaction();
-        reaction.setUserId(user.getId());
-        reaction.setPostId(post.getId());
-        reaction.setReactionType(dto.getReactionType());
-        reaction.setCreatedAt(LocalDateTime.now());
-
-        reactionRepo.save(reaction);
     }
 }

@@ -20,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.AccessDeniedException;
 import java.time.LocalDateTime;
@@ -80,6 +81,7 @@ public class LogicOfPosts {
         return response;
     }
 
+    @Transactional
     public Posts createPostForUser(PostDto postDto, String currentUserEmail) {
         Users currentUser = userRepo.findByUserEmail(currentUserEmail);
         Posts posts = new Posts();

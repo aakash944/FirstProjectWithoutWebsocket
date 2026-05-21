@@ -17,6 +17,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.AccessDeniedException;
 import java.time.LocalDateTime;
@@ -78,35 +79,74 @@ public class CommentService {
 
         return response;
     }
+        @Transactional
+        public CommentResponseDto createComment(
+                CommentDto commentDto,
+                String userEmail
+        ) throws AccessDeniedException {
 
-    public Comment newComment(CommentDto commentDto, String userEmail) throws AccessDeniedException {
+            // find current user
 
-        Users currentUser = userRepo.findByUserEmail(userEmail);
+            Users currentUser =
+                    userRepo.findByUserEmail(userEmail);
 
-        if (currentUser == null) {
-            throw new UsernameNotFoundException("User not found");
+            if (currentUser == null) {
+                throw new UsernameNotFoundException(
+                        "User not found"
+                );
+            }
+
+            // find post
+
+            Posts post =
+                    postsRepo.findById(commentDto.getPostId())
+                            .orElseThrow(() ->
+                                    new PostsNotFoundException(
+                                            "Post not found"
+                                    )
+                            );
+
+            // access check
+
+            boolean canAccess =
+                    post.getType() == TypeOfAccess.PUBLIC
+                            || post.getUserId()
+                            .equals(currentUser.getId());
+
+            if (!canAccess) {
+                throw new AccessDeniedException(
+                        "You cannot comment on this post"
+                );
+            }
+
+            // create comment entity
+
+            Comment comment = new Comment();
+
+            comment.setPostId(post.getId());
+
+            comment.setUserId(currentUser.getId());
+
+            comment.setText(commentDto.getText());
+
+            comment.setCreatedAt(LocalDateTime.now());
+
+            // save MongoDB
+
+            Comment savedComment =
+                    commentRepo.save(comment);
+
+            // return response DTO
+
+            return new CommentResponseDto(
+                    savedComment.getId().toHexString(),
+                    savedComment.getPostId().toHexString(),
+                    currentUser.getUserEmail(),
+                    savedComment.getText(),
+                    savedComment.getCreatedAt()
+            );
         }
 
-        Posts post = postsRepo.findById(commentDto.getPostId())
-                .orElseThrow(() -> new PostsNotFoundException("Post not found exception"));
-
-
-        boolean canAccess =
-                post.getType() == TypeOfAccess.PUBLIC ||
-                        post.getUserId().equals(currentUser.getId());
-
-        if (!canAccess) {
-            throw new AccessDeniedException("You cannot comment on this post");
-        }
-
-        Comment comment = new Comment();
-        comment.setUserId(currentUser.getId());
-        comment.setPostId(post.getId());
-        comment.setText(commentDto.getText());
-        comment.setCreatedAt(LocalDateTime.now());
-
-        return commentRepo.save(comment);
-    }
 
     public void removeComment(ObjectId id, String userEmail) throws AccessDeniedException {
 
